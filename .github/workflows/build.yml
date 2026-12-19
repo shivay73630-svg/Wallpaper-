@@ -1,0 +1,55 @@
+name: Build APK
+
+on: [push, workflow_dispatch]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.27.2'
+          channel: 'stable'
+
+      - name: Generate missing Flutter/Android files
+        run: |
+          flutter create --org com.example --project-name video_wallpaper_app temp_app
+          cp -r temp_app/android/* android/ 2>/dev/null || cp -r temp_app/android ./
+          cp -r temp_app/ios ./
+          cp -r temp_app/web ./
+          cp temp_app/analysis_options.yaml ./ || true
+          rm -rf temp_app
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Add Wallpaper Permissions to Manifest
+        run: |
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          if [ -f "$MANIFEST" ]; then
+            sed -i '/<manifest/i <uses-permission android:name="android.permission.SET_WALLPAPER" />\n<uses-permission android:name="android.permission.INTERNET" />\n<uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />\n<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />' $MANIFEST
+          fi
+
+      - name: Build APK
+        run: flutter build apk --release
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-release
+          path: build/app/outputs/flutter-apk/app-release.apk
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: build/app/outputs/flutter-apk/app-release.apk
+          tag_name: latest
+          name: Latest APK
+          body: "Video Wallpaper App APK automatically built"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
